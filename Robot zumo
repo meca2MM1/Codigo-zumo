@@ -1,0 +1,147 @@
+#include <QTRSensors.h>
+
+// --- Configuración de pines ---
+// Puente H (L298N o TB6612FNG)
+#define ENA 5      // PWM Motor A
+#define IN1 6      // Dirección Motor A
+#define IN2 7      
+#define ENB 9      // PWM Motor B
+#define IN3 10     // Dirección Motor B
+#define IN4 11     
+
+// Sensores QTR (línea blanca)
+#define QTR_LEFT 3    // Cambiado a D3 para liberar D2
+#define QTR_CENTER 4  
+#define QTR_RIGHT 8   
+
+// Sensores Sharp (oponente)
+#define SHARP_FRONT_LEFT A0
+#define SHARP_FRONT_RIGHT A1
+#define SHARP_SIDE_LEFT A2
+#define SHARP_SIDE_RIGHT A3
+
+// Switch SPDT
+#define SWITCH_PIN 2  // D2 conectado al switch
+
+// --- Variables ---
+QTRSensors qtr;
+const uint8_t sensorCount = 3;
+uint16_t sensorValues[sensorCount];
+int sharpThreshold = 300;  // Ajusta según tus sensores
+bool robotEnabled = false; // Controlado por el switch
+
+void setup() {
+  Serial.begin(9600);
+  
+  // Inicializar motores
+  pinMode(ENA, OUTPUT);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(ENB, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
+  stopMotors();  // Apagar motores al inicio
+
+  // Inicializar switch SPDT
+  pinMode(SWITCH_PIN, INPUT_PULLUP); // Resistencia pull-up interna
+
+  // Calibrar QTR
+  qtr.setTypeRC();
+  qtr.setSensorPins((const uint8_t[]){QTR_LEFT, QTR_CENTER, QTR_RIGHT}, sensorCount);
+  for (uint16_t i = 0; i < 100; i++) {
+    qtr.calibrate();
+    delay(10);
+  }
+}
+
+void loop() {
+  // Leer estado del switch SPDT
+  robotEnabled = (digitalRead(SWITCH_PIN) == LOW); // LOW = activado (pull-up)
+
+  if (robotEnabled) {
+    // --- Lógica principal del robot ---
+    // 1. Detectar borde blanco
+    qtr.read(sensorValues);
+    if (sensorValues[0] < 500 || sensorValues[2] < 500) {
+      evadeBorde();
+      return;
+    }
+
+    // 2. Detectar oponente
+    int sharpFL = analogRead(SHARP_FRONT_LEFT);
+    int sharpFR = analogRead(SHARP_FRONT_RIGHT);
+    int sharpSL = analogRead(SHARP_SIDE_LEFT);
+    int sharpSR = analogRead(SHARP_SIDE_RIGHT);
+
+    if (sharpFL < sharpThreshold || sharpFR < sharpThreshold) {
+      moveForward(255);  // Ataque frontal
+    } 
+    else if (sharpSL < sharpThreshold) {
+      turnLeft(200);     // Giro izquierda
+      delay(300);
+    } 
+    else if (sharpSR < sharpThreshold) {
+      turnRight(200);    // Giro derecha
+      delay(300);
+    } 
+    else {
+      searchPattern();   // Búsqueda en círculos
+    }
+  } else {
+    stopMotors();  // Apagar motores si el switch está en OFF
+  }
+}
+
+// --- Funciones de movimiento ---
+void moveForward(int speed) {
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+  analogWrite(ENA, speed);
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+  analogWrite(ENB, speed);
+}
+
+void moveBackward(int speed) {
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+  analogWrite(ENA, speed);
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, HIGH);
+  analogWrite(ENB, speed);
+}
+
+void turnLeft(int speed) {
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+  analogWrite(ENA, speed);
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+  analogWrite(ENB, speed);
+}
+
+void turnRight(int speed) {
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+  analogWrite(ENA, speed);
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, HIGH);
+  analogWrite(ENB, speed);
+}
+
+void stopMotors() {
+  analogWrite(ENA, 0);
+  analogWrite(ENB, 0);
+}
+
+void searchPattern() {
+  turnRight(150);  // Búsqueda lenta
+}
+
+void evadeBorde() {
+  moveBackward(200);
+  delay(300);
+  turnRight(200);
+  delay(500);
+  moveForward(200);
+}
